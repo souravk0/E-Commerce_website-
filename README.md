@@ -1,0 +1,87 @@
+# Baycart
+
+A React and Django portfolio store for exploring retail data. All prices are whole Indian rupees. Test orders only. No delivery, real funds or real card data. The original HTML and jQuery project remains in E-CommerceWebsite-master.zip and in Git history. The React rebuild replaces its browser-only cart counter with a tab-local basket and database-backed checkout.
+
+[Phone capture](preview-390.png) · [Desktop capture](preview-1440.png)
+
+![Desktop shop](preview-1440.png)
+
+## Start a private development store
+
+Install Docker with Compose v2. Run from this branch in a fresh checkout. Keep the generated secrets for subsequent runs.
+
+```sh
+umask 077
+test -e .env || printf 'SECRET_KEY=%s\nDB_PASSWORD=%s\n' "$(openssl rand -hex 48)" "$(openssl rand -hex 32)" > .env
+docker compose up -d --build
+docker compose logs -f web
+```
+
+After Gunicorn starts, stop following logs. For sample analysis only, before creating any users, run
+
+```sh
+docker compose exec web python manage.py catalog --samples
+docker compose exec web python manage.py createsuperuser
+```
+
+Visit http://localhost:8000. Sign in with the staff account and choose Account → Insights. Sign out to try registration. Select an illustration for details, compare nearby prices in that department, or use + to build a bag. Enter only a made-up delivery address. The local simulation immediately creates a simulated order. Account → Order history reads it from MySQL. Stop with docker compose down. The records volume persists.
+
+## Design and trust boundaries
+
+```mermaid
+erDiagram
+    User ||--o{ Order : owns
+    Order ||--|{ Line : contains
+    Product ||--o{ Line : references
+    Order {
+      uuid token UK
+      string session UK
+      string status
+      datetime created
+      string address
+    }
+    Line {
+      int price
+      int qty
+    }
+    Product {
+      string category
+      int stock
+      int price
+    }
+```
+
+React → same-origin JSON endpoints in store/views.py → Django ORM → MySQL 8.4 InnoDB. Gunicorn and WhiteNoise serve the app and compiled assets. Search, category and price sort operate over the public catalog. The server validates 1–40 distinct items, 1–10 units each, locks products in primary key order, checks stock and snapshots prices in one transaction. The total is Σ(quantity × snapshot price). A unique UUID protects against duplicate submissions. A failed gateway call rolls back. Never fulfil a browser redirect.
+
+Django password validators and PBKDF2 hashing, HttpOnly sessions, CSRF checks, staff authorization, per-owner order queries and ORM parameters protect mutations and reads. No cross-origin API access is configured. A separate Attempt table counts requests per hashed IP and action in five-minute windows. Login and signup allow 12 each, checkout 30. Place behind the supplied trusted proxy. Add edge abuse controls, monitoring, backup tests, retention limits for addresses and rate records, account recovery and privacy review before inviting real customers. The shop uses usernames and does not verify identities.
+
+## Retail analysis
+
+The catalog command generates seven departments × five families × four variants. OS emoji are illustrative placeholders. It preserves existing stock on restart. Optional local samples use seed 33, ten inactive users with unusable passwords and 85 fabricated orders dated relative to initialization. They do not consume stock. The coffee/tea association is planted. Never interpret simulated turnover as revenue.
+
+The staff report recomputes aggregates from sample, simulated and Stripe test-paid rows. Pending and expired rows are excluded. No user identities appear. See store/analytics.py.
+
+- RFM uses days since last purchase, order count and lifetime rupees. Standardize columns, assign to the nearest of three centroids by squared Euclidean distance and recompute means for 40 iterations. Empty groups are omitted. Small or uniform histories may yield fewer groups.
+- Count each product once per basket. For A → B report support nAB/N, confidence nAB/nA and lift confidence/(nB/N). Keep pairs occurring at least three times with lift above one and show the top five by count.
+- Next-basket regression uses only consecutive sample orders. Previous spend, distinct lines, purchase number and weekday predict the next total. Sort by target time and reserve the last 20%. Fit scaling only on training rows. With seed 7 compute H = tanh(XW+b), prediction = Hv+c. Backpropagate the squared loss derivative 2(prediction−target)/N through v and (1−H²), updating all weights and biases at 0.02 for 600 steps. Fewer than 40 pairs returns insufficient data. The sample run had 60 training pairs and 15 validation pairs, MAE ₹970 versus ₹866 for mean spend. This model underperformed. Customers overlap across splits and the dataset is tiny and synthetic.
+- app.jsx recommends the three closest prices within a product category, excluding the current item. This works without tracking browsing histories.
+
+## Stripe test checkout and hosting
+
+For optional [Stripe Checkout](https://docs.stripe.com/checkout/fulfillment), configure STRIPE_KEY (sk_test_ only) and STRIPE_WEBHOOK (endpoint signing secret) via a secret store. Subscribe /stripe to checkout.session.completed and checkout.session.expired in test mode. For localhost forward test events to http://localhost:8000/stripe with Stripe CLI. Recreate web after changing settings. Only use test payment methods.
+
+The SDK verifies signatures on raw bodies. The endpoint checks test mode, stored session, token, currency, paid state and paise total before settlement. Row locks make repeated notifications safe. Cancellation leaves stock reserved until expiry. Refresh order history after the webhook. Monitor pending sessions and replay missed events through Stripe. Session creation currently holds database locks during the network request. Reconcile stuck reservations and add a background recovery job before scaling.
+
+For an independent deployment use an existing Linux VM with Docker Compose, DNS and Caddy on the host. [Oracle Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) may work subject to eligibility and capacity. No resources have been provisioned. Confirm the entire VM and storage allocation is free before use.
+
+1. Use a fresh database volume, fresh secrets and PUBLIC=1 with HOST set to the DNS hostname without scheme in .env. Never reuse local sample data. The startup command refuses sampled orders in public mode. Back up any existing database before migrations.
+2. Run Compose as above without --samples. Set HOST in the Caddy service environment and install the supplied Caddyfile. Permit inbound web traffic only on 80/443. Keep Gunicorn bound to loopback and MySQL internal. The proxy must overwrite forwarded protocol and client IP. Check HTTPS, cookies and webhook delivery. Public checkout stays unavailable without test keys.
+3. Run python manage.py check --deploy inside web. HSTS is scoped to this host. Evaluate subdomains and preload separately before extending it. Keep database logs and credentials private, including initial MySQL root setup logs.
+
+## Verification
+
+For native development install requirements.txt with Python 3.12 and run npm ci and npm run build with Node 22. Export SECRET_KEY, DB_HOST, DB_PORT, DB_NAME, DB_USER and DB_PASSWORD for a disposable MySQL-compatible database. Run python manage.py migrate, python manage.py catalog, python manage.py collectstatic --noinput and python manage.py runserver --noreload. Never use the development server publicly.
+
+- python manage.py test uses a separate test database. Grant the test principal rights to create and drop only test_market in addition to access to the development database. Tests include a two-buyer race for one unit and a mocked Checkout session with signed event fixtures.
+- For browser tests on a disposable local store without Stripe, install Playwright for Python and run playwright install chromium then python smoke.py. CHROME optionally selects a local binary. The script creates users and simulated orders and writes the preview images.
+- Tested here with MariaDB 11.8.9, Django 5.2 and Chromium. Docker, Oracle MySQL 8.4, public HTTPS and external Stripe transactions still need deployment verification.

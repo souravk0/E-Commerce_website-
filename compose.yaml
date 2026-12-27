@@ -1,0 +1,30 @@
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: market
+      MYSQL_USER: market
+      MYSQL_PASSWORD: ${DB_PASSWORD:?required}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - records:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+  web:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?required}
+      DB_PASSWORD: ${DB_PASSWORD:?required}
+      PUBLIC: ${PUBLIC:-0}
+      HOST: ${HOST:-localhost}
+      STRIPE_KEY: ${STRIPE_KEY:-}
+      STRIPE_WEBHOOK: ${STRIPE_WEBHOOK:-}
+volumes:
+  records:
