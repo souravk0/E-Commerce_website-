@@ -94,11 +94,9 @@ For optional [Stripe Checkout](https://docs.stripe.com/checkout/fulfillment), co
 
 The SDK verifies signatures on raw bodies. The endpoint checks test mode, stored session, token, currency, paid state and paise total before settlement. Row locks make repeated notifications safe. Cancellation leaves stock reserved until expiry. Refresh order history after the webhook. Monitor pending sessions and replay missed events through Stripe. Session creation currently holds database locks during the network request. Reconcile stuck reservations and add a background recovery job before scaling.
 
-For an independent deployment use an existing Linux VM with Docker Compose, DNS and Caddy on the host. [Oracle Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) may work subject to eligibility and capacity. No resources have been provisioned. Confirm the entire VM and storage allocation is free before use.
+For the public preview follow the [Azure student deployment checklist](DEPLOY.md). Use compose.azure.yaml alone with private managed MySQL and verified TLS. This configuration has no checkout keys. The original compose.yaml remains the local development stack. Never reuse its database or sample credentials in a public deployment.
 
-1. Use a fresh database volume, fresh secrets and PUBLIC=1 with HOST set to the DNS hostname without scheme in .env. Never reuse local sample data. The startup command refuses sampled orders in public mode. Back up any existing database before migrations.
-2. Run Compose as above without --samples. Set HOST in the Caddy service environment and install the supplied Caddyfile. Permit inbound web traffic only on 80/443. Keep Gunicorn bound to loopback and MySQL internal. The proxy must overwrite forwarded protocol and client IP. Check HTTPS, cookies and webhook delivery. Public checkout stays unavailable without test keys.
-3. Run python manage.py check --deploy inside web. HSTS is scoped to this host. Evaluate subdomains and preload separately before extending it. Keep database logs and credentials private, including initial MySQL root setup logs.
+Local public-mode validation used Gunicorn and TLS-enabled MariaDB, including a rejected hostname mismatch. The proxy protocol was simulated. Azure provisioning, Docker execution, public HTTPS and external Stripe remain unverified.
 
 ## Verification
 

@@ -1,0 +1,24 @@
+# Standalone file. Never merge with the local development stack.
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      PUBLIC: "1"
+      HOST: ${HOST:?required}
+      SECRET_KEY: ${SECRET_KEY:?required}
+      DB_HOST: ${DB_HOST:?private MySQL FQDN required}
+      DB_NAME: ${DB_NAME:-market}
+      DB_USER: ${DB_USER:?required}
+      DB_PASSWORD: ${DB_PASSWORD:?required}
+      DB_SSL_CA: /run/azure-roots.pem
+      OPENBLAS_NUM_THREADS: "1"
+      WEB_WORKERS: "1"
+    volumes:
+      - type: bind
+        source: ${DB_CA_FILE:?absolute CA bundle path required}
+        target: /run/azure-roots.pem
+        read_only: true
+        bind:
+          create_host_path: false

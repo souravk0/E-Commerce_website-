@@ -83,7 +83,10 @@ class Command(BaseCommand):
                         ),
                     )[0]
                 )
-        if settings.PUBLIC and Order.objects.filter(status="sample").exists():
+        if settings.PUBLIC and (
+            Order.objects.filter(status__in=["sample", "simulated", "test-paid"]).exists()
+            or User.objects.filter(username__startswith="sample-", is_active=False).exists()
+        ):
             raise CommandError("Use a clean public database")
         if not samples:
             return

@@ -110,6 +110,7 @@ STATIC_URL = "static/"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 import os
+import re
 
 env = os.environ.get
 SECRET_KEY = os.environ["SECRET_KEY"]
@@ -120,6 +121,10 @@ ORIGIN = "https://" + HOST if PUBLIC else "http://localhost:8000"
 DEBUG = False
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = SECURE_SSL_REDIRECT = PUBLIC
 if PUBLIC:
+    if not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", HOST):
+        raise ValueError("Set HOST to the exact public DNS name")
+    if len(SECRET_KEY) < 50 or len(set(SECRET_KEY)) < 5 or not env("DB_PASSWORD"):
+        raise ValueError("Set private production secrets")
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_HSTS_SECONDS = 86400
 DATABASES = {
@@ -133,6 +138,15 @@ DATABASES = {
         OPTIONS={"charset": "utf8mb4"},
     )
 }
+database = DATABASES["default"]
+ca_file = env("DB_SSL_CA")
+if ca_file:
+    database["OPTIONS"].update(
+        ssl_ca=ca_file, ssl_verify_cert=True, ssl_verify_identity=True
+    )
+elif (PUBLIC and database["HOST"] != "db") or database["HOST"].lower().endswith(".mysql.database.azure.com"):
+    raise ValueError("External MySQL requires DB_SSL_CA for verified TLS")
+
 STATIC_ROOT = BASE_DIR / "static"
 STRIPE = env("STRIPE_KEY", "")
 WEBHOOK = env("STRIPE_WEBHOOK", "")
