@@ -75,7 +75,12 @@ def api(r, action):
                 )
             )
         if action == "report" and u.is_staff:
-            return JsonResponse(report())
+            source = r.GET.get("source", "paid")
+            if source != "paid" and (
+                cfg.PUBLIC or source not in {"sample", "simulated", "test-paid"}
+            ):
+                return error("Source unavailable", 403)
+            return JsonResponse({**report(source), "local": not cfg.PUBLIC})
         return error("Access denied", 403)
     if (
         r.method != "POST"

@@ -30,20 +30,38 @@ async function api(action, data) {
   if (!r.ok) throw Error(result.error);
   return result;
 }
-function Dashboard({ data: d }) {
+function Dashboard({ data: d, choose }) {
   if (!d) return <p>Loading…</p>;
   return (
     <>
       <h2>Sales insights</h2>
+      {d.local && (
+        <select
+          aria-label="Order source"
+          value={d.source}
+          onChange={(e) => choose(e.target.value)}
+        >
+          <option value="paid">Baycart · paid orders</option>
+          <option value="sample">Fictional sample only</option>
+          <option value="simulated">Local simulations only</option>
+          <option value="test-paid">Stripe test only</option>
+        </select>
+      )}
+      <p>
+        {d.source === "paid"
+          ? "Baycart · paid orders only"
+          : "Test data only · " + d.source}
+      </p>
+      {!d.orders && (
+        <p>
+          {d.source === "paid"
+            ? "Insufficient real sales data. No confirmed paid orders."
+            : "No orders from this test source."}
+        </p>
+      )}
       <strong>
         {money(d.total)} · {d.orders} orders
       </strong>
-      <p>
-        Test data only ·{" "}
-        {Object.entries(d.sources)
-          .map(([k, n]) => n + " " + k)
-          .join(", ")}
-      </p>
       {Object.entries(d.sales).map(([cat, v]) => (
         <p key={cat}>
           {cat} · {money(v)}
@@ -69,15 +87,15 @@ function Dashboard({ data: d }) {
             </p>
           ))
         : "Insufficient co-purchases"}
-      <h3>Next order value · sample ANN</h3>
+      <h3>Next order value · ANN</h3>
       {d.ann ? (
         <p>
           {d.ann.train} training / {d.ann.test} validation pairs. Mean absolute
           error {money(d.ann.mae)} vs {money(d.ann.baseline)} for the training
-          mean. Lower is better. Synthetic data only.
+          mean. Lower is better.
         </p>
       ) : (
-        "Insufficient sample history"
+        "Insufficient history for a time-split evaluation."
       )}
     </>
   );
@@ -107,12 +125,15 @@ function App() {
       [p.id]: Math.max(0, Math.min(10, p.stock, (bag[p.id] || 0) + n)),
     });
   }
-  async function open(p) {
+  async function open(p, source = "paid") {
     say("");
     show(p);
     try {
       if (p === "Account") list((await api("orders")).orders);
-      if (p === "Insights") report(await api("report"));
+      if (p === "Insights") {
+        report(null);
+        report(await api("report?source=" + source));
+      }
     } catch (e) {
       say(e.message);
     }
@@ -380,7 +401,10 @@ function App() {
                 ))}
             </>
           ) : p === "Insights" ? (
-            <Dashboard data={data} />
+            <Dashboard
+              data={data}
+              choose={(source) => open("Insights", source)}
+            />
           ) : p === "Account" ? (
             <>
               <h2>{user}</h2>

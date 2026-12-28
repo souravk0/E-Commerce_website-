@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from django.test import TestCase, Client, override_settings
 from django.core.management import call_command
 from .models import Product, User, Order
-from .analytics import report
+from .forecast import forecast
 
 
 @override_settings(PUBLIC=False, STRIPE="")
@@ -123,10 +123,53 @@ class Journeys(TestCase):
         self.assertFalse(User.objects.first().has_usable_password())
         self.client.force_login(User.objects.create_user("staff", is_staff=True))
         d = self.client.get("/api/report").json()
+        self.assertEqual(d["orders"], 0)
+        self.assertIsNone(d["ann"])
+        with override_settings(PUBLIC=True):
+            self.assertEqual(
+                self.client.get("/api/report?source=sample").status_code, 403
+            )
+        d = self.client.get("/api/report?source=sample").json()
         self.assertEqual(d["orders"], 85)
         self.assertEqual(len(d["segments"]), 3)
         self.assertTrue(d["rules"])
         self.assertEqual(d["ann"]["test"], 15)
+
+    def test_paid_history_isolation(self):
+        from .models import Line
+        from django.utils.timezone import now
+        from datetime import timedelta
+
+        u = User.objects.create_user("analyst", is_staff=True)
+        self.client.force_login(u)
+        start = now() - timedelta(days=60)
+        for i, status in enumerate(
+            ["paid"] * 51 + ["test-paid", "simulated", "pending", "expired", "sample"]
+        ):
+            o = Order.objects.create(
+                user=u,
+                status=status,
+                token=uuid.uuid4(),
+                address="Fixture only",
+                created=start + timedelta(days=i),
+            )
+            Line.objects.create(order=o, product=self.p, qty=1, price=100 + i)
+        d = self.client.get("/api/report").json()
+        self.assertEqual(d["orders"], 51)
+        self.assertEqual(d["total"], 6375)
+        self.assertEqual(d["ann"]["train"], 40)
+        self.assertEqual(d["ann"]["test"], 10)
+        for source in ("simulated", "test-paid", "sample"):
+            view = self.client.get("/api/report", {"source": source}).json()
+            self.assertEqual(view["orders"], 1)
+            self.assertIsNone(view["ann"])
+
+    def test_boundary_ties(self):
+        rows = [[min(i, 37), i, 1, i, 1, 100] for i in range(50)]
+        result = forecast(rows)
+        self.assertEqual(result["train"], 37)
+        self.assertEqual(result["test"], 13)
+        self.assertIsNone(forecast([[1] * 6] * 50))
 
 
 from concurrent.futures import ThreadPoolExecutor

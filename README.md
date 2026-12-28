@@ -59,12 +59,34 @@ Django password validators and PBKDF2 hashing, HttpOnly sessions, CSRF checks, s
 
 The catalog command generates seven departments × five families × four variants. OS emoji are illustrative placeholders. It preserves existing stock on restart. Optional local samples use seed 33, ten inactive users with unusable passwords and 85 fabricated orders dated relative to initialization. They do not consume stock. The coffee/tea association is planted. Never interpret simulated turnover as revenue.
 
-The staff report recomputes aggregates from sample, simulated and Stripe test-paid rows. Pending and expired rows are excluded. No user identities appear. See store/analytics.py.
+The staff report defaults to confirmed Baycart orders with status `paid`. This release only offers test checkout. It cannot create that status and therefore starts with zero paid orders and insufficient real history. A future verified settlement service must write that status after validating payment. No live payment path is enabled. The report uses order creation time as its purchase-time proxy.
+
+In local mode only, the Order source selector switches to one isolated test cohort at a time (sample, simulated or test-paid). PUBLIC=1 rejects all test cohorts. Every metric and model uses the selected cohort exclusively, with no fallback to samples, pending orders or expired orders. No user identities appear. See store/analytics.py and store/forecast.py.
 
 - RFM uses days since last purchase, order count and lifetime rupees. Standardize columns, assign to the nearest of three centroids by squared Euclidean distance and recompute means for 40 iterations. Empty groups are omitted. Small or uniform histories may yield fewer groups.
 - Count each product once per basket. For A → B report support nAB/N, confidence nAB/nA and lift confidence/(nB/N). Keep pairs occurring at least three times with lift above one and show the top five by count.
-- Next-basket regression uses only consecutive sample orders. Previous spend, distinct lines, purchase number and weekday predict the next total. Sort by target time and reserve the last 20%. Fit scaling only on training rows. With seed 7 compute H = tanh(XW+b), prediction = Hv+c. Backpropagate the squared loss derivative 2(prediction−target)/N through v and (1−H²), updating all weights and biases at 0.02 for 600 steps. Fewer than 40 pairs returns insufficient data. The sample run had 60 training pairs and 15 validation pairs, MAE ₹970 versus ₹866 for mean spend. This model underperformed. Customers overlap across splits and the dataset is tiny and synthetic.
+- Next-basket regression uses consecutive orders per customer within one cohort, skipping equal-time transitions. Previous spend, distinct lines, purchase number and weekday predict the next total. Sort by target time and reserve the last 20%, moving all boundary ties into the holdout. Fit scaling only on training rows. With seed 7 compute H = tanh(XW+b), prediction = Hv+c. Backpropagate the squared loss derivative 2(prediction−target)/N through v and (1−H²), updating all weights and biases at 0.02 for 600 steps. Fewer than 40 pairs or 30 training examples returns insufficient data. The sample run had 60 training pairs and 15 validation pairs, MAE ₹970 versus ₹866 for mean spend. This model underperformed. Customers overlap across splits and the dataset is tiny and synthetic.
 - app.jsx recommends the three closest prices within a product category, excluding the current item. This works without tracking browsing histories.
+
+## Historical benchmark · external UK retailer, GBP
+
+[Chen, D. (2012). Online Retail II. UCI Machine Learning Repository](https://doi.org/10.24432/C5CG6D) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [aggregate output](historical-results.json) is derived from this source. It is independent of Baycart, never added to sales, and never used to fit the store model. The offline script reads the original zip without extracting files. Customer keys are used only in memory to group invoices. Keep raw files outside the repository.
+
+```sh
+python -m pip install numpy openpyxl==3.1.5
+curl -fL 'https://archive.ics.uci.edu/static/public/502/online+retail+ii.zip' -o ../retail.zip
+sha256sum ../retail.zip
+python -m unittest historical_test
+OPENBLAS_NUM_THREADS=1 python historical.py ../retail.zip
+```
+
+Archive SHA-256 was `572e36277c2390fbfde10664750731e0a86f55e33470d91919085f0408e67bfb`. Starting with 1,067,371 rows across both worksheets, we excluded 22,523 overlapping first-sheet rows dated from December 1, 2010 onward, then counted and excluded 19,165 cancellation lines (invoice prefix C), 234,568 lines missing keys and 70 nonpositive lines. Remaining 791,045 rows formed 36,969 invoices. Sum quantity × price by customer and invoice, count distinct stock codes, then evaluate the same next-order model above.
+
+| First held-out target (workbook time) | Training pairs | Held-out pairs | ANN MAE | Training mean MAE |
+| --- | ---: | ---: | ---: | ---: |
+| 2011-09-06 11:58 | 24,728 | 6,182 | £370 | £405 |
+
+Errors rounded to whole pounds. This is a rolling one-step evaluation for repeat buyers. Earlier observed holdout purchases can supply later input features, while weights and scaling stay frozen. Buyers can appear in both periods. Gross invoice amounts include positive adjustments, may include repeated lines within a sheet and do not net out returns. A single historical split against a simple baseline cannot establish performance for Baycart.
 
 ## Stripe test checkout and hosting
 
