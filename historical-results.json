@@ -1,0 +1,22 @@
+{
+  "source": "Chen, D. (2012), Online Retail II, UCI, CC BY 4.0",
+  "doi": "https://doi.org/10.24432/C5CG6D",
+  "currency": "GBP",
+  "counts": {
+    "rows": 1067371,
+    "accepted_rows": 791045,
+    "cancellation_rows": 19165,
+    "missing_key_rows": 234568,
+    "nonpositive_rows": 70,
+    "overlap_rows": 22523
+  },
+  "invoices": 36969,
+  "pairs": 30910,
+  "ann": {
+    "train": 24728,
+    "test": 6182,
+    "mae": 370,
+    "baseline": 405,
+    "first_test_time": "2011-09-06T11:58:00"
+  }
+}
